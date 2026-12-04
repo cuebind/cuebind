@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuebind: make big videos smaller on Windows</title>
+<meta name="description" content="Cuebind is a free Windows app that adds subtitles to many videos at once, and converts, compresses and edits videos. Everything runs on your computer. Nothing is uploaded.">
+<meta property="og:title" content="Cuebind: make big videos smaller on Windows">
+<meta property="og:description" content="Free Windows app to add subtitles to many videos at once, and to convert, compress and edit videos. Your files never leave your computer.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect x='16' y='16' width='480' height='480' fill='%23d91f36'/%3E%3Cpath d='M200 108l150 87-150 88z' fill='%23fff'/%3E%3Crect x='106' y='325' width='300' height='40' fill='%23fff'/%3E%3Crect x='156' y='385' width='200' height='40' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+/*
+  Look taken from the Cuebind app itself: flat grey surfaces, square corners, 1px borders,
+  no shadows, a left sidebar with a red marker on the current item, and red used only for
+  the main action and the current item.
+
+  ACCENT (taken from the app)
+  Button / marker  #d91f36 : white text on it 5.0:1 (light and dark)
+  Light links      #d41e35 : 5.2:1 on #ffffff, 4.6:1 on #f0f0f0
+  Dark links       #ea6979 : 5.4:1 on #1e1e1e, 5.0:1 on #252526
+  Text #1a1a1a is 15:1 on #f0f0f0; muted #555555 is 6.5:1 on #f0f0f0 and 6.0:1 on #e6e6e6.
+  Dark text #e6e6e6 is 13:1 on #1e1e1e; dark muted #a3a3a3 is 6.1:1 on #252526.
+  Red links only sit on the page background or white panels, never on the grey sidebar.
+*/
+:root{
+  --bg:#f0f0f0; --surface:#ffffff; --sidebar:#e6e6e6;
+  --border:#c4c4c4; --border-strong:#8a8a8a;
+  --text:#1a1a1a; --muted:#555555;
+  --btn:#e8e8e8; --btn-hover:#dedede; --hover:#dcdcdc;
+  --accent:#d91f36; --accent-ink:#d41e35; --accent-text:#ffffff;
+  --warn:#8a5a00;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#1e1e1e; --surface:#252526; --sidebar:#252525;
+    --border:#444444; --border-strong:#6e6e6e;
+    --text:#e6e6e6; --muted:#a3a3a3;
+    --btn:#3a3a3a; --btn-hover:#484848; --hover:#383838;
+    --accent-ink:#ea6979; --warn:#e0a63c;
+  }
+}
+*{box-sizing:border-box;border-radius:0}
+html{font-size:15px;scroll-behavior:smooth;scroll-padding-top:1rem}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{animation:none!important;transition:none!important}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,sans-serif;line-height:1.5}
+a{color:var(--accent-ink)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.skip{position:absolute;left:-999px;top:0;background:var(--accent);color:var(--accent-text);padding:.5rem 1rem;z-index:10}
+.skip:focus{left:0}
+
+/* shell: sidebar + content, like the app */
+.shell{display:grid;grid-template-columns:200px 1fr;min-height:100vh}
+.sidebar{background:var(--sidebar);border-right:1px solid var(--border-strong);display:flex;flex-direction:column;padding:10px 0;position:sticky;top:0;height:100vh;align-self:start}
+.brand{display:flex;align-items:center;gap:8px;font-size:1.1rem;font-weight:700;color:var(--text);text-decoration:none;padding:2px 14px 12px;border-bottom:1px solid var(--border);margin-bottom:6px}
+.brand svg{width:22px;height:22px;flex:none}
+nav{display:flex;flex-direction:column;flex:1}
+.nav-item{display:block;padding:7px 14px 7px 11px;border-left:3px solid transparent;color:var(--text);text-decoration:none}
+.nav-item:hover{background:var(--hover)}
+.nav-item.active{background:var(--surface);border-left-color:var(--accent);font-weight:600}
+.sidebar-footer{border-top:1px solid var(--border);padding:8px 14px 0;color:var(--muted);font-size:.9rem}
+.sidebar-footer p{margin:0 0 6px}
+
+.content{min-width:0}
+.page{max-width:980px;margin:0 auto;padding:24px 20px;display:flex;flex-direction:column;gap:12px}
+.page+.page{border-top:1px solid var(--border)}
+h1{font-size:2rem;font-weight:600;margin:0;line-height:1.15}
+h2{font-size:1.25rem;font-weight:600;margin:0}
+h3{font-size:1rem;font-weight:600;margin:0}
+p{margin:0;max-width:44rem}
+.lead{font-size:1.2rem;max-width:36rem}
+.muted{color:var(--muted)}
+.small{font-size:.9rem}
+.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:.9rem;word-break:break-all}
+
+.panel{background:var(--surface);border:1px solid var(--border-strong);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.panel p{color:var(--muted)}
+.panel h2,.panel h3{display:flex;align-items:center;gap:8px}
+.panel svg{width:18px;height:18px;flex:none;color:var(--muted);fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.band{background:var(--surface);border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+.band .panel{background:var(--bg)}
+.band .panel p+p{margin-top:0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:8px}
+
+.btn{display:inline-flex;gap:6px;align-items:center;justify-content:center;border:1px solid var(--border-strong);background:var(--btn);color:var(--text);font:inherit;padding:3px 12px;min-height:26px;cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--btn-hover)}
+.btn.primary{background:var(--accent);color:var(--accent-text);border-color:var(--accent);font-weight:600}
+.btn.primary:hover{filter:brightness(.93)}
+.btn.big{font-size:1.1rem;padding:10px 22px;min-height:48px}
+.btn[aria-disabled="true"],.btn:disabled{background:var(--btn);color:var(--muted);border-color:var(--border);cursor:not-allowed;filter:none}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.mobile-note{display:none;border:1px solid var(--border-strong);border-left:4px solid var(--accent);background:var(--surface);padding:8px 12px;max-width:30rem}
+
+.empty{border:1px dashed var(--border-strong);min-height:9rem;padding:20px;display:flex;align-items:center;justify-content:center;text-align:center;color:var(--muted);font-size:.9rem}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:8px}
+.points{margin:0;padding-left:1.2rem;max-width:44rem;display:flex;flex-direction:column;gap:6px}
+.kv{display:grid;grid-template-columns:100px 1fr;gap:4px 12px;margin:0}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0;overflow-wrap:anywhere}
+.block{background:var(--bg);border:1px solid var(--border);padding:8px;margin:0;white-space:pre-wrap;user-select:text}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}
+.row .block{flex:1 1 18rem}
+.notice{background:var(--surface);border:1px solid var(--border-strong);border-left:4px solid var(--warn);padding:8px 12px;max-width:44rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+details{background:var(--surface);border:1px solid var(--border-strong);margin-bottom:4px}
+summary{cursor:pointer;padding:8px 12px;font-weight:600}
+details p{padding:0 12px 10px;color:var(--text)}
+footer.page{color:var(--muted);font-size:.9rem;gap:4px}
+footer p{max-width:none}
+
+@media (max-width:820px){
+  .shell{display:block}
+  .sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--border-strong);padding:8px 0 0}
+  .brand{border-bottom:0;margin-bottom:0;padding-bottom:6px}
+  nav{flex-direction:row;overflow-x:auto}
+  .nav-item{border-left:0;border-bottom:3px solid transparent;padding:7px 12px;white-space:nowrap}
+  .nav-item.active{border-bottom-color:var(--accent)}
+  .sidebar-footer{display:none}
+}
+@media (max-width:720px){
+  .mobile-note{display:block}
+  .btn.big{width:100%}
+  .actions{display:block}
+  .actions .alt-link{display:inline-block;margin-top:12px}
+  h1{font-size:1.7rem}
+}
+@media print{
+  .sidebar,.btn,.skip,.mobile-note{display:none!important}
+  .shell{display:block}
+  body,.panel,details{background:#fff;color:#000}
+  details>*{display:block}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to main content</a>
+
+<div class="shell">
+<aside class="sidebar">
+  <a class="brand" href="#top">
+    <svg viewBox="0 0 512 512" aria-hidden="true"><rect x="16" y="16" width="480" height="480" fill="#d91f36"/><path d="M200 108l150 87-150 88z" fill="#fff"/><rect x="106" y="325" width="300" height="40" fill="#fff"/><rect x="156" y="385" width="200" height="40" fill="#fff"/></svg>
+    Cuebind
+  </a>
+  <nav aria-label="Main">
+    <a class="nav-item" href="#top">Home</a>
+    <a class="nav-item" href="#subtitles">Subtitles</a>
+    <a class="nav-item" href="#what">What it does</a>
+    <a class="nav-item" href="#privacy">Your files</a>
+    <a class="nav-item" href="#download">Download</a>
+    <a class="nav-item" href="#faq">Questions</a>
+  </nav>
+  <div class="sidebar-footer">
+    <p>Version <span data-cfg="version"></span></p>
+    <p>Windows only. Free.</p>
+  </div>
+</aside>
+
+<div class="content">
+<main id="main">
+
+<section class="page" id="top" aria-labelledby="h-hero">
+  <h1 id="h-hero">Cuebind</h1>
+  <p class="lead">Make big videos smaller, and tidy up many files at once, without sending them anywhere.</p>
+  <div class="actions">
+    <a class="btn primary big js-dl" href="#download"></a>
+    <a class="alt-link" href="#what">See what it does</a>
+  </div>
+  <p class="muted small">Windows 10 or later, 64-bit. Free.</p>
+  <p class="mobile-note">Cuebind is for Windows computers. Send yourself the link to download it there.</p>
+</section>
+
+<section class="band" id="subtitles" aria-labelledby="h-subs">
+  <div class="page">
+    <h2 id="h-subs">Add subtitles to many videos at once</h2>
+    <p class="lead">Drop in a season of episodes and a folder of subtitle files. Cuebind pairs each video with its subtitles and adds them all in one go.</p>
+    <div class="cards">
+      <div class="panel">
+        <h3>It matches them for you</h3>
+        <p>Cuebind pairs files by name, or by season and episode number, so "Show.S01E02.mkv" finds "Show.S01E02.en.srt". It reads the language from the subtitle's file name (.en, .eng, .english and so on) and labels the track. Rows that need a second look are highlighted, and you can fix the language in the table.</p>
+      </div>
+      <div class="panel">
+        <h3>Two ways to add them</h3>
+        <p><strong>Selectable track</strong> is the default. The subtitles become tracks you switch on and off in your player. It is fast, and the video itself is not processed again.</p>
+        <p><strong>Burned into picture</strong> draws the subtitles onto the video, so they show everywhere: TVs, phones and social media. It takes longer, and uses the default subtitle for each video.</p>
+      </div>
+      <div class="panel">
+        <h3>Fix them before you add them</h3>
+        <p>Click Fix on any subtitle. Cuebind detects older text encodings and converts a temporary copy, so accents and non-Latin letters show correctly. If the subtitles run early or late, shift them in steps of 0.1 seconds, or stretch them to fix a frame rate mismatch (25, 23.976, 24, 30 or 29.97). Apply the same change to the whole batch, and check the first lines in a before and after preview.</p>
+      </div>
+      <div class="panel">
+        <h3>Your files stay as they are</h3>
+        <p>Choose MKV or MP4 and an output folder. New files are saved there, named with <code class="mono">_subbed</code> by default, or <code class="mono">_burned</code> when burned in. Your videos and subtitle files are never changed. MP4 can only keep plain subtitles, so styled ones lose their fonts and colours there. Cuebind warns you, and MKV keeps them.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="what" aria-labelledby="h-what">
+  <h2 id="h-what">What it does</h2>
+  <div class="cards">
+    <div class="panel">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h14l-4-4M20 17H6l4 4"/></svg>Convert &amp; Compress</h3>
+      <p>Shrink or convert many videos at once. Choose "Smaller file" or "Same quality", pick an output format, and set a quality, bitrate or file size. Limit the resolution to 1080p, 720p or 480p; Cuebind never makes a video bigger than it started. Save your settings as presets, and press "Estimate savings" to see what a whole batch would save.</p>
+    </div>
+    <div class="panel">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18M18 3v18M6 12h12"/></svg>Edit</h3>
+      <p>Three simple tools. Tracks lets you keep or drop audio and subtitle tracks by language. Trim cuts a video. Audio saves the sound as MP3, AAC, FLAC or Opus.</p>
+    </div>
+    <div class="panel">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg>Test encode</h3>
+      <p>Not sure about your settings? Try them on a 15 second sample first. Check the result, then commit to the whole file.</p>
+    </div>
+    <div class="panel">
+      <h3><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg>Queue and Settings</h3>
+      <p>Every job goes into a queue where you can watch the progress. In Settings you choose the output folder and how finished files are named.</p>
+    </div>
+  </div>
+</section>
+
+<section class="page" id="privacy" aria-labelledby="h-privacy">
+  <h2 id="h-privacy">Your files stay yours</h2>
+  <div class="panel">
+    <ul class="points">
+      <li><strong>It runs on your computer.</strong> Your videos are never uploaded anywhere.</li>
+      <li><strong>No account.</strong> Download it, install it, use it.</li>
+      <li><strong>Your originals are not touched.</strong> Cuebind never changes or overwrites them. Results are saved as new files.</li>
+      <li><strong>One optional exception.</strong> If you turn on "Move originals to the Recycle Bin after each file succeeds", the original goes to the Recycle Bin once its new file is done. It is off by default. You can restore it from the Recycle Bin, and Cuebind never deletes anything permanently.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="page" id="download" aria-labelledby="h-download">
+  <h2 id="h-download">Download</h2>
+  <div class="actions">
+    <a class="btn primary big js-dl" href="#download"></a>
+  </div>
+  <p class="mobile-note">Cuebind is for Windows computers. Send yourself the link to download it there.</p>
+
+  <div class="panel">
+    <dl class="kv">
+      <dt>File name</dt><dd class="mono" data-cfg="fileName"></dd>
+      <dt>Size</dt><dd data-cfg="size"></dd>
+      <dt>Version</dt><dd data-cfg="version"></dd>
+      <dt>Released</dt><dd data-cfg="releaseDate"></dd>
+      <dt>Needs</dt><dd>Windows 10 or later, 64-bit</dd>
+    </dl>
+  </div>
+
+  <div class="panel">
+    <h3 id="h-sha">SHA-256 checksum</h3>
+    <div class="row">
+      <code class="block mono" id="sha" aria-labelledby="h-sha"></code>
+      <button type="button" class="btn" id="sha-copy">Copy</button>
+    </div>
+    <p class="sr" id="live" role="status" aria-live="polite"></p>
+  </div>
+
+  <div class="panel">
+    <h3>Install it</h3>
+    <ol class="points">
+      <li>Run the installer.</li>
+      <li>Choose a folder.</li>
+      <li>Finish.</li>
+    </ol>
+  </div>
+
+  <!-- SMARTSCREEN NOTE: shown only when RELEASE.signed is false. Set signed:true in the script and it disappears. -->
+  <div class="notice" id="smartscreen" hidden>
+    <strong>About the Windows warning.</strong> Windows may show "Windows protected your PC" because this app is new. Click <strong>More info</strong>, then <strong>Run anyway</strong>. You can compare the checksum above first.
+  </div>
+</section>
+
+<section class="page" id="faq" aria-labelledby="h-faq">
+  <h2 id="h-faq">Questions</h2>
+  <div>
+    <details><summary>Is it free?</summary><p>Yes. Cuebind is free to download and use.</p></details>
+    <details><summary>Does it upload my files?</summary><p>No. Everything happens on your own computer. Your videos are never uploaded anywhere.</p></details>
+    <details><summary>Which formats work?</summary>
+      <p><strong>Videos you can add:</strong> MKV, MP4, M4V, MOV, AVI, WebM, TS, M2TS, MTS, FLV, WMV, ASF, 3GP, 3G2, MPG, MPEG, VOB, OGV and MXF. Simple MXF files open, but some professional MXF variants may not.</p>
+      <p><strong>Subtitle files you can add:</strong> SRT, ASS, SSA and VTT.</p>
+      <p><strong>Formats you can convert to:</strong> MP4, MKV and WebM, plus MOV, AVI, WMV, FLV, MPEG, TS, OGV and 3GP.</p>
+      <p><strong>Adding subtitles:</strong> save the new files as MKV or MP4.</p>
+      <p><strong>Saving the sound:</strong> MP3, AAC, FLAC or Opus.</p>
+    </details>
+    <details><summary>Will it change my originals?</summary><p>No. Results are saved as new files. The only exception is the optional "Move originals to the Recycle Bin after each file succeeds" setting. It is off by default, and anything it moves can be restored.</p></details>
+    <details><summary>How do I uninstall it?</summary><p>Open Settings &gt; Apps in Windows, find Cuebind in the list, and choose Uninstall.</p></details>
+    <details><summary>Why is the installer large?</summary><p>Cuebind carries everything it needs to work on its own, so there is nothing else to install and it works offline.</p></details>
+    <details><summary>Where do I report a problem?</summary><p><a href="https://github.com/cuebind/cuebind/issues">Report a problem on GitHub</a>.</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer class="page">
+  <p>Cuebind v<span data-cfg="version"></span>. <a href="https://github.com/cuebind/cuebind/releases">Changelog</a> &nbsp; <a href="https://github.com/cuebind/cuebind/blob/main/KNOWN_ISSUES.md">Known issues</a> &nbsp; <a href="https://github.com/cuebind/cuebind">Source code</a></p>
+  <p>Licence: Cuebind is free software, licensed under the GNU General Public License v3.0.</p>
+  <p>Cuebind uses FFmpeg (<a href="https://ffmpeg.org">ffmpeg.org</a>), a GPL build licensed under GPL v2 or later.</p>
+  <p>Contact: <a href="mailto:cuebind@gmail.com">cuebind@gmail.com</a></p>
+</footer>
+</div>
+</div>
+
+<script>
+/* ONE PLACE TO EDIT FOR EACH RELEASE */
+const RELEASE = {
+  version: "0.5.0",
+  fileName: "Cuebind-Setup-0.5.0.exe",   // matches the installer name in electron-builder.yml
+  downloadUrl: "https://github.com/cuebind/cuebind/releases/download/v0.5.0/Cuebind-Setup-0.5.0.exe",  // empty = button shows "Download coming soon"
+  sizeMB: "131.6",                       // 131.628 MB, rounded
+  sha256: "E0BE14BA4BBCE9216AFF00BFF4D91D8B1E6234512067D9BC0153754B50A18745",  // 64 hex characters
+  releaseDate: "4 December 2026",
+  signed: false                          // true removes the SmartScreen note
+};
+
+(function () {
+  var R = RELEASE;
+  var sizeText = R.sizeMB ? R.sizeMB + " MB" : "to be added";
+  var label = "Download";
+
+  document.querySelectorAll(".js-dl").forEach(function (a) {
+    if (R.downloadUrl) {
+      a.textContent = label;
+      a.href = R.downloadUrl;
+      a.setAttribute("download", R.fileName);
+    } else {
+      a.textContent = "Download coming soon";
+      a.removeAttribute("href");
+      a.setAttribute("role", "link");
+      a.setAttribute("aria-disabled", "true");
+    }
+  });
+
+  var map = {
+    fileName: R.fileName,
+    size: sizeText,
+    version: R.version,
+    releaseDate: R.releaseDate || "to be added"
+  };
+  document.querySelectorAll("[data-cfg]").forEach(function (el) {
+    el.textContent = map[el.getAttribute("data-cfg")];
+  });
+
+  var sha = document.getElementById("sha");
+  sha.textContent = R.sha256 || "Checksum will appear here when the release is published.";
+  document.getElementById("smartscreen").hidden = !!R.signed;
+
+  document.querySelectorAll("[data-placeholder]").forEach(function (a) {
+    a.addEventListener("click", function (e) { e.preventDefault(); });
+  });
+
+  /* Copy checksum */
+  var live = document.getElementById("live");
+  var btn = document.getElementById("sha-copy");
+  if (!R.sha256) btn.disabled = true;
+  function announce(msg) {
+    live.textContent = "";
+    setTimeout(function () { live.textContent = msg; }, 50);
+    if (msg === "Copied") {
+      btn.textContent = "Copied";
+      setTimeout(function () { btn.textContent = "Copy"; }, 2000);
+    }
+  }
+  function fallback() {
+    var range = document.createRange();
+    range.selectNodeContents(sha);
+    var sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) {}
+    announce(ok ? "Copied" : "Selected. Press Ctrl+C to copy.");
+  }
+  btn.addEventListener("click", function () {
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(R.sha256).then(function () { announce("Copied"); }, fallback);
+    } else {
+      fallback();
+    }
+  });
+
+  /* Mark the current section in the sidebar, like the selected item in the app */
+  var links = Array.prototype.slice.call(document.querySelectorAll(".nav-item"));
+  function setActive(id) {
+    links.forEach(function (a) {
+      var on = a.getAttribute("href") === "#" + id;
+      a.classList.toggle("active", on);
+      if (on) a.setAttribute("aria-current", "true"); else a.removeAttribute("aria-current");
+    });
+  }
+  setActive("top");
+  if ("IntersectionObserver" in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) setActive(e.target.id); });
+    }, { rootMargin: "-30% 0px -60% 0px" });
+    document.querySelectorAll("main section[id]").forEach(function (s) { io.observe(s); });
+  }
+})();
+</script>
+</body>
+</html>
