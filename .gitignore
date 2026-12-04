@@ -1,0 +1,12 @@
+node_modules/
+out/
+release/
+resources/bin/*
+!resources/bin/.gitkeep
+samples/
+*.log
+
+# added by push-to-github.ps1
+dist/
+*.exe
+.env

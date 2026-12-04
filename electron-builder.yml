@@ -1,0 +1,36 @@
+appId: app.cuebind.desktop
+productName: Cuebind
+copyright: Copyright (c) Cuebind contributors (GPL-3.0)
+directories:
+  output: release
+  buildResources: build        # icon.ico / icon.png live here (placeholder icon: replace with your own, 256x256 minimum)
+files:
+  # Everything the app needs is bundled into out/ by Vite (React included), so no node_modules ship in the asar.
+  - out/**
+  - package.json
+  - "!**/*.map"
+# These land in <install dir>\resources\ OUTSIDE the asar, so they are real files users and ffmpeg can open.
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter: ["**/*", "!.gitkeep"]   # ffmpeg.exe, ffprobe.exe, FFMPEG_LICENSE.txt, FFMPEG_VERSION.txt
+  - from: LICENSE
+    to: LICENSE
+  - from: THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  artifactName: Cuebind-Setup-${version}.${ext}
+  oneClick: false              # shows the options page (install folder, desktop shortcut)
+  perMachine: false            # per-user install, no admin prompt
+  allowToChangeInstallationDirectory: true
+  createStartMenuShortcut: true
+  createDesktopShortcut: true  # user can untick on the installer's options page
+  shortcutName: Cuebind
+  uninstallDisplayName: Cuebind
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false   # keep settings.json if the user reinstalls later
